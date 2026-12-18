@@ -2,13 +2,13 @@
 
 Fast search in the source code of your project dependencies: find a file by its name, and grep the text.
 
-![Find a library file by its name, then grep the text of an error message in all libraries](demo/demo.gif)
+![Find a library file by its name, then grep the text of an error message in all libraries][0]
 
 IntelliJ IDEA can search in the libraries of a project ("Go to File" and "Find in Files" with libraries). The LSP
 has no good alternative for this. The plugin brings the two searches to Neovim.
 
 The focus is speed. The plugin extracts the sources of the dependencies one time. After that, each search is an
-[fd](https://github.com/sharkdp/fd) or [ripgrep](https://github.com/BurntSushi/ripgrep) run on files on the
+[fd][1] or [ripgrep][2] run on files on the
 disk, without the language server, and the results show in a picker while you type.
 
 ## Features
@@ -20,7 +20,7 @@ disk, without the language server, and the results show in a picker while you ty
 - **A source list for each project module**: each Maven or Gradle module of a repository has its own
   dependencies.
 - **Language modules**. Java is built in: it reads the Maven and Gradle dependencies from the classpath of
-  [jdtls](https://github.com/eclipse-jdtls/eclipse.jdt.ls) and opens the classes through jdtls.
+  [jdtls][3] and opens the classes through jdtls.
 - **Extras**: a tree explorer for the sources of one dependency, and an import search. The import search finds
   a member by the word under the cursor and adds its import line (Java: `import static`).
 
@@ -37,32 +37,30 @@ you know the name of a class. The plugin does a different job:
 
 ## Import a static member by its name
 
-![A static method, an enum constant and a constant get their import static lines](demo/import.gif)
+![A static method, an enum constant and a constant get their import static lines][4]
 
-Write the name of a static method, a constant or an enum constant, and press one key. The plugin adds the
+Write the name (or name prefix while typing) of a static method, a constant or an enum constant, and press one key. The plugin adds the
 `import static` line.
 
-jdtls does not have this function: it cannot find a static member by its name when you do not know the class
-that has it.
+for example some lsp servers (like jdtls) does not have this function: it cannot find a static member by its name (or name match) when you do not know the class that has it.
 
 It works in a simple way. ripgrep searches the declaration of the word in the sources of your project and of
 your preferred dependencies. With one candidate, the plugin adds the import. With more candidates, you select
 one in a menu. The search itself does not use the language server.
 
-All details are in [docs/STATIC_IMPORT.md](docs/STATIC_IMPORT.md).
+All details are in [docs/STATIC_IMPORT.md][5].
 
 ## Requirements
 
 - Neovim 0.13 (the version I use and test with).
-- [snacks.nvim](https://github.com/folke/snacks.nvim) and [reef.nvim](https://github.com/sergii-dudar/reef.nvim).
-- [ripgrep](https://github.com/BurntSushi/ripgrep) and [fd](https://github.com/sharkdp/fd) for the searches, and
-  `unzip` to extract the source archives. Without fd, the file search uses ripgrep.
+- [snacks.nvim][6] and [reef.nvim][7].
+- [ripgrep][2] and [fd][1] for the searches, and `unzip` to extract the source archives. Without fd, the file search uses ripgrep.
 - Java: jdtls, attached to the project, the Java Tree-sitter parser, and the `*-sources.jar` files of the
   dependencies (`mvn dependency:resolve -Dclassifier=sources`).
 
 ## Install
 
-With [lazy.nvim](https://github.com/folke/lazy.nvim):
+With [lazy.nvim][8]:
 
 ```lua
 {
@@ -90,7 +88,7 @@ With [lazy.nvim](https://github.com/folke/lazy.nvim):
 ```
 
 The sources load at the first command in a project module. All options are in
-[docs/DEPENDENCY_SOURCES.md](docs/DEPENDENCY_SOURCES.md) and [docs/STATIC_IMPORT.md](docs/STATIC_IMPORT.md).
+[docs/DEPENDENCY_SOURCES.md][9] and [docs/STATIC_IMPORT.md][5].
 
 ## Keys in the pickers
 
@@ -115,7 +113,7 @@ The sources load at the first command in a project module. All options are in
 ## Add a language
 
 1. Add `lua/deps-explorer/lang/<id>/init.lua`. It returns a table with the functions of the contract in
-   [lua/deps-explorer/lang.lua](lua/deps-explorer/lang.lua): find the project module of a buffer, collect the
+   [lua/deps-explorer/lang.lua][10]: find the project module of a buffer, collect the
    source directories and archives of its dependencies, and optionally open a file and search imports.
 2. Add one line with the id and the filetypes to the `languages` table in `lua/deps-explorer/lang.lua`.
 
@@ -126,7 +124,7 @@ Run `busted` in the repo root. The specs use the shared test helper of reef.nvim
 
 ## Demo
 
-`demo/render.sh` renders the GIFs again with [VHS](https://github.com/charmbracelet/vhs). The tapes
+`demo/render.sh` renders the GIFs again with [VHS][11]. The tapes
 `demo/demo.tape` and `demo/import.tape` drive a real Neovim with jdtls, with the keys of my config. The demo
 project uses commons-lang3, commons-collections4, guava and AssertJ: they and their sources must be in the
 local Maven repository.
@@ -141,7 +139,23 @@ local Maven repository.
 
 ## More
 
-[Dependency sources](docs/DEPENDENCY_SOURCES.md), [static import search](docs/STATIC_IMPORT.md), and
-[how the options change the two searches](docs/DEP_SEARCH_RELATION.md).
+[Dependency sources][9], [static import search][5], and
+[how the options change the two searches][12].
 
 **Status: beta.** I use the plugin every day, and it has automated tests. The API can still change.
+
+## Links
+
+[0]: demo/demo.gif
+[1]: https://github.com/sharkdp/fd
+[2]: https://github.com/BurntSushi/ripgrep
+[3]: https://github.com/eclipse-jdtls/eclipse.jdt.ls
+[4]: demo/import.gif
+[5]: docs/STATIC_IMPORT.md
+[6]: https://github.com/folke/snacks.nvim
+[7]: https://github.com/sergii-dudar/reef.nvim
+[8]: https://github.com/folke/lazy.nvim
+[9]: docs/DEPENDENCY_SOURCES.md
+[10]: lua/deps-explorer/lang.lua
+[11]: https://github.com/charmbracelet/vhs
+[12]: docs/DEP_SEARCH_RELATION.md
