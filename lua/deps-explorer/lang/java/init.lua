@@ -241,19 +241,24 @@ function M.collect(bufnr)
     return { main = process_classpath(main_cp), test = test_cp and process_classpath(test_cp) or nil }
 end
 
+--- Return the root of the Maven or Gradle module of a buffer. A directory without `src`, such as an
+--- aggregator project, is not a module with its own dependencies.
+---@param bufnr integer
+---@return string|nil root
+function M.project_root(bufnr)
+    local module_root = java_common.get_buffer_project_path(bufnr)
+    if module_root and vim.fn.isdirectory(module_root .. "/src") == 1 then
+        return module_root
+    end
+    return nil
+end
+
 --- Return the `src` directory of the project module of a buffer, if available.
 ---@param bufnr integer
 ---@return string|nil src_dir
 function M.project_src_dir(bufnr)
-    local module_root = java_common.get_buffer_project_path(bufnr)
-    if not module_root then
-        return nil
-    end
-    local src_dir = module_root .. "/src"
-    if vim.fn.isdirectory(src_dir) == 1 then
-        return src_dir
-    end
-    return nil
+    local module_root = M.project_root(bufnr)
+    return module_root and module_root .. "/src" or nil
 end
 
 --- Open a dependency file with jdtls: `.java` files by class name, other resources through a
@@ -261,9 +266,13 @@ end
 ---@param file string
 ---@param line integer|nil
 ---@param source_dirs string[]
----@return boolean opened false when the URI cannot be built (jdtls is down, Gradle dependency)
+---@return boolean opened false when jdtls cannot open it (jdtls is down, resource of a Gradle dependency)
 function M.open(file, line, source_dirs)
     if file:match("%.java$") then
+        -- Without a client, `jdt_open_class` only shows a message and nothing opens.
+        if not require("reef.lsp").get_client_by_name("jdtls") then
+            return false
+        end
         require("reef.java.jdtls").jdt_open_class(java_common.file_to_fqcn(file), line)
         return true
     end

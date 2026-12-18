@@ -1,121 +1,130 @@
-# Static Import Explorer
+# Import search (Java: static imports)
 
-Search for Java static members and add `import static` to the current buffer.
-Solves jdtls's inability to resolve static members by name without knowing the container class.
+The import search finds a member by the word under the cursor and adds its import line to the buffer. The core
+does the search and the pickers. A language module makes the search pattern and the import line.
 
-## Keymaps
-
-| Key | Description |
-|-----|-------------|
-| `<leader>ji` | **Quick find** — rg search in project `src/` + preferred deps, auto-import single match, fallback to full picker |
-| `<leader>jI` | **Full picker** — Snacks grep picker with live search across project sources and optional dependency scopes |
-
-## Quick Find (`<leader>ji`)
-
-1. Grabs word under cursor, detects type (ALL_CAPS = field, camelCase = method)
-2. Loads dependency sources if not loaded (for preferred deps)
-3. Runs `rg` on current module's `src/` + preferred dep dirs with starts-with pattern
-4. Single result → auto-imports (when `auto_apply_single = true`)
-5. Multiple results → `vim.ui.select` with `Class.member (package)` display
-6. No results or cancelled → falls back to full picker with all deps loaded
-
-## Full Picker (`<leader>jI`)
-
-Snacks grep picker pre-filled with search pattern based on word under cursor.
-Shows results as `Class.member (package)` with syntax highlighting.
-
-By default, the picker searches the current module sources plus preferred dependency dirs when dependency sources are already loaded. Use the picker keys below to widen or narrow the search without leaving the picker.
-
-### Picker Keys
-
-| Key | Action |
-|-----|--------|
-| `<C-w>` | Toggle full match / starts-with mode (reopens picker) |
-| `<C-d>` | Toggle filtered dependency sources |
-| `<C-a>` | Toggle ALL dependency sources |
-| `<C-g>` | Set glob by class name (e.g. `Util` → `*Util*.java`) |
-| `<C-x>` | Clear glob (reset to `*.java`) |
-
-## Scope-aware Search
-
-- **Main file** (`src/main/`) → uses `src/main/java` plus main-scope preferred/filtered/all deps when enabled
-- **Test file** (`src/test/`) → uses `src/main/java`, `src/test/java`, and test-scope preferred/filtered/all deps when enabled
-
-## Dependency Search Modes
-
-The module has three dependency scopes:
-
-1. **Preferred deps** are the default focused dependency set. They are configured with `preferred_deps_main` and `preferred_deps_test`, and are used by quick find for speed.
-2. **Filtered deps** are toggled in the picker with `<C-d>`. They come from `dependencies-search.get_source_dirs(scope)`, so they follow that module's `include_dependencies` / `ignored_dependencies` filtering.
-3. **All deps** are toggled in the picker with `<C-a>`. They come from `dependencies-search.get_source_dirs_all(scope)` and search every loaded dependency source dir.
-
-Preferred deps keep the fast path small and stable. Filtered deps are a broader but still curated search. All deps are for discovery or missed results; they can be slower and noisier on large projects because ripgrep scans many more source directories.
-
-Dependency coordinates work for both Maven and Gradle caches. Use `groupId`, `groupId:artifactId`, `!groupId` / `!groupId:artifactId` exclusions, and `coord#sub/path;other/path` subpath restrictions. Maven cache paths and Gradle cache paths are normalized before matching.
-
-## Settings
-
-```lua
-local settings = {
-    import_mode = "explicit",      -- "explicit": import static pkg.Class.member;
-                                   -- "wildcard": import static pkg.Class.*;
-    auto_apply_single = true,      -- skip select when only one match
-    fallback_to_find = true,       -- open full picker (with all deps) when quick has no results
-    include_generated_sources = false, -- include target/build generated Java sources
-
-    -- Preferred deps included alongside src/ when dependency sources are loaded.
-    -- Quick find loads dependency sources before searching preferred deps.
-    preferred_deps_main = {
-        "org.apache.commons",                  -- all artifacts in group
-        "!org.apache.commons.commons-compress", -- exclude specific artifact
-        "com.google.guava.guava",              -- specific artifact
-    },
-    -- Test scope gets these + preferred_deps_main (auto-merged at load time)
-    preferred_deps_test = {
-        "org.assertj",
-        "org.mockito.mockito-core",
-    },
-}
-```
-
-### Preferred deps entry formats
-
-| Format | Example | Description |
-|--------|---------|-------------|
-| `groupId` | `org.apache.commons` | All artifacts in group |
-| `groupId:artifactId` | `com.google.guava:guava` | Specific artifact |
-| `!groupId` / `!groupId:artifactId` | `!org.apache.commons:commons-compress` | Exclude from results |
-| `coord#sub;sub` | `org.assertj:assertj-core#org/assertj/core/util;org/assertj/core/api` | Only specific subdirs within dep |
-
-`preferred_deps_test` is extended with `preferred_deps_main` when the module is loaded. If you edit these lists during a running Neovim session, reload the module or restart Neovim. Run `:DepSearchReset` when dependency sources were already loaded, because preferred dep directories are cached.
-
-## Public API
-
-| Method | Description |
-|--------|-------------|
-| `M.quick_import()` | Fast static-import resolver for the word under cursor. Searches module sources + preferred deps, auto-applies one match, shows `vim.ui.select` for multiple matches, and falls back to the picker on miss/cancel. |
-| `M.find()` | Opens the interactive Snacks picker for the word under cursor. Supports dependency-scope toggles, class-name glob filtering, and full-match vs starts-with matching. |
-
-### Search patterns
-
-- **Fields** (ALL_CAPS): `\w+[\s]+WORD[\s]*=` — matches any type before constant (covers interface fields without `static`)
-- **Methods** (camelCase): `static[\s]+.*[\s]+word\(` — requires `static`, not `public` (covers interface static methods)
+The Java module adds `import static` lines. jdtls cannot find a static member by its name when you do not know
+the class that has it.
 
 ## Commands
 
-| Command | Description |
-|---------|-------------|
-| `:DepSearchReset` | Clear dep cache + preferred dep cache, reload on next use |
+The keys are those of the install example in the [README](../README.md).
 
-## File Structure
+| Function | Example key | Description |
+|----------|-------------|-------------|
+| `quick_import()` | `<leader>ji` | Fast search with ripgrep. Adds the import when there is one candidate. |
+| `find_import()` | `<leader>jI` | Picker with a live search, with keys for more dependencies. |
 
-- `init.lua` — settings, state, public API (`find`, `quick_import`)
-- `picker.lua` — Snacks grep picker: actions, keys, format, confirm
-- `util.lua` — shared utilities: search pattern builder, member extractor, import inserter, rg parser, preferred dep resolver
+The two commands work only in a source file of the language. In a build file or a resource you get the warning
+"This buffer is not a Java file", because an import line has no meaning there.
+
+## Quick import
+
+1. It takes the word under the cursor. Java: a word in capital letters is a constant or an enum constant, other
+   words are methods.
+2. It loads the dependency sources of the project module, if they are not loaded. If they cannot load, it
+   searches only the project sources.
+3. It runs `rg` in the project sources and the preferred dependencies. The word is a prefix: `assertTh` finds
+   `assertThat`.
+4. One candidate: it adds the import line (option `auto_apply_single`).
+5. Two or more candidates: a menu shows them as `Class.member  (package)`, with the exact names first.
+6. No candidate, or a cancel in the menu: the picker opens with all dependencies (option `fallback_to_find`).
+
+When the word is a prefix, the plugin also completes the word in the buffer to the name of the member.
+
+## Picker
+
+A Snacks grep picker with the search pattern for the word under the cursor. Each result shows as
+`Class.member  package`. The search starts in the project sources and the preferred dependencies.
+
+| Key | Action |
+|-----|--------|
+| `<C-d>` | Add or remove the filtered dependencies |
+| `<C-a>` | Add or remove all dependencies |
+| `<C-w>` | Search the full word, or the word as a prefix. The picker opens again. |
+| `<C-g>` | Search only files with a text in their name: `Util` gives `*Util*.java` |
+| `<C-x>` | Remove the file name filter |
+
+## Main files and test files
+
+- A file in `src/main/`: the search uses `src/main/java` and the dependencies of the main scope.
+- A file in `src/test/`: the search uses `src/main/java`, `src/test/java` and the dependencies of the test scope.
+
+With the option `include_generated_sources`, the search also uses the generated sources of the module
+(`target/generated-sources`, `build/generated/sources`).
+
+## Three sets of dependencies
+
+1. **Preferred** (default): the options `preferred_main` and `preferred_test`. Quick import uses only this set,
+   so it stays fast.
+2. **Filtered** (`<C-d>` in the picker): the dependencies of the `include` and `ignore` options, as in the files
+   and grep pickers.
+3. **All** (`<C-a>` in the picker): all dependencies of the scope. This search is slower and gives more results.
+
+[DEP_SEARCH_RELATION.md](DEP_SEARCH_RELATION.md) shows which option changes which search.
+
+## Options
+
+```lua
+require("deps-explorer").setup({
+    java = {
+        import = {
+            mode = "explicit", -- "explicit": import static pkg.Class.member;
+            --                    "wildcard": import static pkg.Class.*;
+            auto_apply_single = true, -- no menu when there is one candidate
+            fallback_to_find = true, -- open the picker when quick import finds nothing
+            include_generated_sources = false,
+            preferred_main = {
+                "org.apache.commons", -- all artifacts of the group
+                "!org.apache.commons:commons-compress", -- but not this one
+                "com.google.guava:guava", -- one artifact
+            },
+            -- A test file uses these and `preferred_main`.
+            preferred_test = {
+                "org.assertj:assertj-core#org/assertj/core/api;org/assertj/core/util",
+                "org.mockito:mockito-core",
+            },
+        },
+    },
+})
+```
+
+`mode` and `include_generated_sources` are options of the Java module. The others are the same for all languages.
+
+### Entries of the preferred lists
+
+| Format | Example | Meaning |
+|--------|---------|---------|
+| `groupId` | `org.apache.commons` | All artifacts of the group |
+| `groupId:artifactId` | `com.google.guava:guava` | One artifact |
+| `!entry` | `!org.apache.commons:commons-compress` | Not this dependency |
+| `entry#dir;dir` | `org.assertj:assertj-core#org/assertj/core/api` | Only these directories of the dependency |
+
+The same entries work for Maven and for Gradle. The plugin keeps the directories of the preferred dependencies for
+each project module until a reset. After a change of the lists in a Neovim session, call `setup()` again and run
+`:DepsExplorerReset`.
+
+## Java search patterns
+
+- **Constants** (a word in capital letters): a field such as `Type NAME =`, or an enum constant.
+- **Methods** (other words): `static … name(`. The word `static` is necessary, `public` is not, so static methods
+  of an interface are also found.
+
+Lines with `return`, `private` or `protected` are not candidates.
+
+The import line goes after the last import, or after the package line.
+
+## Files
+
+| File in `lua/deps-explorer/` | Role |
+|------------------------------|------|
+| `import/init.lua` | `quick_import` and `find`: the ripgrep search, the candidates, the menu |
+| `import/picker.lua` | The Snacks picker: keys, result lines, confirm |
+| `import/util.lua` | Search directories, preferred dependencies, the word under the cursor, apply of a candidate |
+| `lang/java/import.lua` | Java: search pattern, member name, import line, insert into the buffer |
 
 ## Dependencies
 
-- `utils.java.java-common` — `get_buffer_project_path()`, `file_to_fqcn()`, `is_test_file()`
-- `modules.java.dependencies-search` — dependency source dirs (main/test scoped), loading
-- `Snacks.picker` — grep picker (full find)
-- `rg` (ripgrep) — quick find search
+- `rg` (ripgrep): the quick import search.
+- `Snacks.picker` (snacks.nvim): the picker.
+- reef.nvim: `reef.java.common` (project module, test file check, class name of a file).

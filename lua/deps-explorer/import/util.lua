@@ -114,18 +114,19 @@ end
 ---@param state DepsExplorerImportState
 ---@return string[]
 local function get_preferred_dirs(state)
-    local lang = state.ctx.lang
-    if not sources.is_loaded(lang) then
+    local ctx = state.ctx
+    if not sources.is_loaded(ctx) then
         return {}
     end
-    local scope = state.import.scope(state.ctx.bufnr)
-    preferred_cache[lang.id] = preferred_cache[lang.id] or {}
-    local cache = preferred_cache[lang.id]
+    local scope = state.import.scope(ctx.bufnr)
+    local key = sources.key(ctx)
+    preferred_cache[key] = preferred_cache[key] or {}
+    local cache = preferred_cache[key]
     if not cache[scope] then
         -- Test scope always includes main preferred deps
         local entries = vim.list_extend({}, scope == "test" and state.options.preferred_test or {})
         vim.list_extend(entries, state.options.preferred_main)
-        cache[scope] = resolve_preferred_entries(lang, entries, sources.get_dirs_all(lang, scope))
+        cache[scope] = resolve_preferred_entries(ctx.lang, entries, sources.get_dirs_all(ctx, scope))
     end
     return cache[scope]
 end
@@ -168,9 +169,9 @@ function M.get_search_dirs(state)
 
     local scope = state.import.scope(bufnr)
     if state.include_all_deps then
-        vim.list_extend(dirs, sources.get_dirs_all(lang, scope))
+        vim.list_extend(dirs, sources.get_dirs_all(state.ctx, scope))
     elseif state.include_deps then
-        vim.list_extend(dirs, sources.get_dirs(lang, scope))
+        vim.list_extend(dirs, sources.get_dirs(state.ctx, scope))
     end
     return M.dedup_dirs(dirs)
 end

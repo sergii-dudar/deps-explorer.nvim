@@ -15,6 +15,7 @@
 ---   all dependency dirs.
 
 local config = require("deps-explorer.config")
+local lang = require("deps-explorer.lang")
 local picker = require("deps-explorer.import.picker")
 local sources = require("deps-explorer.sources")
 local util = require("deps-explorer.import.util")
@@ -25,11 +26,18 @@ local M = {}
 --- The state keeps the source buffer, current word, picker toggles and a per-invocation cache,
 --- so quick-import and picker paths do not share stale buffer-specific data.
 ---@param ctx DepsExplorerContext
----@return DepsExplorerImportState|nil state nil when the language has no import search
+---@return DepsExplorerImportState|nil state nil when the language has no import search, or the buffer
+---is not a source file of the language
 local function new_state(ctx)
     local import = ctx.lang.import
     if not import then
         vim.notify("[Deps Explorer] No import search for " .. ctx.lang.name, vim.log.levels.WARN)
+        return nil
+    end
+    -- The language of a build file or a resource comes from its project, but an import line has a
+    -- meaning only in a source file.
+    if not lang.is_source_buffer(ctx.lang, ctx.bufnr) then
+        util.notify(import, "This buffer is not a " .. ctx.lang.name .. " file", vim.log.levels.WARN)
         return nil
     end
     -- Capture the identifier and its buffer range together so prefix completion

@@ -13,15 +13,16 @@ local M = {}
 -- Choices of the picker keys, kept for the Neovim session.
 local use_lang_opener = true
 local use_all_dirs = false
----@type table<string, DepsExplorerModule> explored module by language id
+---@type table<string, DepsExplorerModule> explored module by project module, see `sources.key()`
 local selected_modules = {}
 
 --- Open a dependency file through the language module, else as a plain file.
 ---@param lang DepsExplorerLanguage
+---@param source_dirs string[] dependency source dirs of the picker
 ---@param file string
 ---@param line? integer
-local function open_file(lang, file, line)
-    if lang.open(file, line, sources.get_dirs_all(lang)) then
+local function open_file(lang, source_dirs, file, line)
+    if lang.open(file, line, source_dirs) then
         return
     end
     vim.cmd("edit " .. vim.fn.fnameescape(file))
@@ -31,20 +32,24 @@ local function open_file(lang, file, line)
 end
 
 --- Build the confirm handler of the files/grep pickers. With the language opener on, files of a
---- dependency open through the language module; otherwise Snacks performs a raw jump.
----@param lang DepsExplorerLanguage
+--- dependency open through the language module; otherwise Snacks performs a raw jump. The picker keeps
+--- the dependency dirs from the moment it opens: a reset empties the loaded sources, and a picker that is
+--- still open or is resumed later must open its files in the same way as before.
+---@param ctx DepsExplorerContext
 ---@return fun(picker: table, item?: table)
-local function make_confirm(lang)
+local function make_confirm(ctx)
+    local lang = ctx.lang
+    local source_dirs = sources.get_dirs_all(ctx)
     return function(picker, item)
         if not item then
             return
         end
         local file = item.file or ""
-        if not lang.open or not use_lang_opener or not sources.is_dependency_file(lang, file) then
+        if not lang.open or not use_lang_opener or not sources.is_dependency_file(ctx, file, source_dirs) then
             return picker:action("jump")
         end
         picker:close()
-        open_file(lang, file, item.pos and item.pos[1] or 1)
+        open_file(lang, source_dirs, file, item.pos and item.pos[1] or 1)
     end
 end
 
@@ -56,20 +61,23 @@ local function add_opener_toggle(lang, actions, keys)
     if not lang.open then
         return
     end
+    local opener = lang.opener or lang.name
     actions.toggle_opener = function()
         use_lang_opener = not use_lang_opener
-        local mode = use_lang_opener and lang.opener or "file"
+        local mode = use_lang_opener and opener or "file"
         vim.notify("[Deps Explorer] Open mode: " .. mode, vim.log.levels.INFO)
     end
-    keys["<C-o>"] = { "toggle_opener", mode = { "n", "i" }, desc = "Toggle " .. lang.opener .. "/file opener" }
+    keys["<C-o>"] = { "toggle_opener", mode = { "n", "i" }, desc = "Toggle " .. opener .. "/file opener" }
 end
 
---- Build the active picker directory list from dependency scope and local project sources.
+--- Build the active picker directory list from dependency scope and local project sources. The start
+--- buffer can be wiped while the sources load or before the picker is resumed; then only the dependencies
+--- are searched.
 ---@param ctx DepsExplorerContext
 ---@return string[] dirs current dependency source dirs, with the project sources prepended when present
 local function get_current_dirs(ctx)
-    local dirs = use_all_dirs and sources.get_dirs_all(ctx.lang) or sources.get_dirs(ctx.lang)
-    local src_dir = ctx.lang.project_src_dir(ctx.bufnr)
+    local dirs = use_all_dirs and sources.get_dirs_all(ctx) or sources.get_dirs(ctx)
+    local src_dir = vim.api.nvim_buf_is_valid(ctx.bufnr) and ctx.lang.project_src_dir(ctx.bufnr) or nil
     if src_dir then
         dirs = vim.list_extend({ src_dir }, dirs)
     end
@@ -77,11 +85,11 @@ local function get_current_dirs(ctx)
 end
 
 --- Prompt for one dependency module.
----@param lang DepsExplorerLanguage
+---@param ctx DepsExplorerContext
 ---@param prompt string
 ---@param on_choice fun(mod: DepsExplorerModule|nil)
-local function select_module(lang, prompt, on_choice)
-    local modules = sources.get_modules(lang)
+local function select_module(ctx, prompt, on_choice)
+    local modules = sources.get_modules(ctx)
     local labels = vim.tbl_map(function(mod)
         return mod.label
     end, modules)
@@ -115,7 +123,7 @@ local function open_picker(ctx, source, opts)
         --- Prompt for one dependency module and relaunch the picker scoped to that module.
         select_module = function(picker)
             picker:close()
-            select_module(ctx.lang, "Select dependency module", function(mod)
+            select_module(ctx, "Select dependency module", function(mod)
                 -- Relaunch with the original dirs on cancel
                 open_picker(ctx, source, mod and { dirs = { mod.dir }, title = "Dep: " .. mod.label })
             end)
@@ -134,7 +142,7 @@ local function open_picker(ctx, source, opts)
         exclude = ctx.lang.exclude,
         title = opts.title or default_title,
         search = opts.search,
-        confirm = make_confirm(ctx.lang),
+        confirm = make_confirm(ctx),
         actions = actions,
         win = {
             input = { keys = keys },
@@ -161,18 +169,22 @@ function M.grep(ctx, search)
 end
 
 --- Open a Snacks explorer rooted at one dependency module source directory.
----@param lang DepsExplorerLanguage
+---@param ctx DepsExplorerContext
 ---@param mod DepsExplorerModule
-local function open_explorer(lang, mod)
-    selected_modules[lang.id] = mod
+local function open_explorer(ctx, mod)
+    local lang = ctx.lang
+    selected_modules[sources.key(ctx)] = mod
+    -- Kept for the files that this explorer opens, see `make_confirm`.
+    local source_dirs = sources.get_dirs_all(ctx)
 
     local actions = {
         --- Reset the selected explorer module and reopen the dependency explorer prompt.
         change_module = function(picker)
             picker:close()
-            selected_modules[lang.id] = nil
-            -- The explorer can stay open for a long time, so do not keep the buffer it started from.
-            M.explore({ lang = lang, bufnr = vim.api.nvim_get_current_buf() })
+            selected_modules[sources.key(ctx)] = nil
+            -- The explorer can stay open for a long time, so do not keep the buffer it started from. It
+            -- stays with its project module.
+            M.explore({ lang = lang, bufnr = vim.api.nvim_get_current_buf(), root = ctx.root })
         end,
     }
     local keys = {
@@ -199,7 +211,7 @@ local function open_explorer(lang, mod)
                 -- The picker is closed here, so a file that the language module cannot open falls back to a raw
                 -- :edit rather than re-invoking orig_confirm on a dead picker.
                 picker:close()
-                open_file(lang, item.file or "")
+                open_file(lang, source_dirs, item.file or "")
             end
             return opts
         end,
@@ -226,14 +238,14 @@ end
 ---@param ctx DepsExplorerContext
 function M.explore(ctx)
     sources.ensure_loaded(ctx, function()
-        local selected = selected_modules[ctx.lang.id]
+        local selected = selected_modules[sources.key(ctx)]
         if selected then
-            open_explorer(ctx.lang, selected)
+            open_explorer(ctx, selected)
             return
         end
-        select_module(ctx.lang, "Select dependency to explore", function(mod)
+        select_module(ctx, "Select dependency to explore", function(mod)
             if mod then
-                open_explorer(ctx.lang, mod)
+                open_explorer(ctx, mod)
             end
         end)
     end)

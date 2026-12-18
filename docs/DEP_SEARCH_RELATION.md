@@ -1,89 +1,73 @@
-# Relation To Dependencies Search
+# How the options change the two searches
 
-`modules.java.static-import-explorer` reuses `modules.java.dependencies-search` as its dependency source directory provider. Static-import search still owns its own matching logic, result parsing, picker actions, and import insertion; `dependencies-search` only supplies dependency source roots and path-normalization helpers.
+deps-explorer.nvim has two searches:
 
-## What Is Reused
+- the **dependency search**: the files, grep and explorer pickers ([DEPENDENCY_SOURCES.md](DEPENDENCY_SOURCES.md)),
+- the **import search**: quick import and the import picker ([STATIC_IMPORT.md](STATIC_IMPORT.md)).
 
-| From `dependencies-search` | Used by `static-import-explorer` | Purpose |
-|----------------------------|----------------------------------|---------|
-| `is_loaded()` | `init.lua`, `picker.lua`, `util.lua` | Checks whether dependency source dirs are already available. |
-| `load_sources({ bufnr, on_done })` | `init.lua`, `picker.lua` | Lazily loads/extracts dependency sources before quick import or picker dependency toggles need them. |
-| `get_source_dirs(scope)` | `util.get_search_dirs()` | Returns filtered dependency dirs for `<C-d>` picker mode. |
-| `get_source_dirs_all(scope)` | `util.get_preferred_dep_dirs()`, `util.get_search_dirs()` | Returns all dependency dirs for preferred-dep resolution and `<C-a>` picker mode. |
-| `coord_match_path(path)` | `util.filter_dirs_by_patterns()` and preferred-dep exclusions | Normalizes Maven and Gradle cache paths before coordinate matching. |
-| `reset()` / `:DepSearchReset` side effect | Calls `static-import-explorer.util.clear_preferred_cache()` | Invalidates preferred dependency dir cache after dependency source state changes. |
+They use the same loaded sources, but not the same options.
 
-## Search Modes
+## What they share
 
-Static import search has three dependency scopes:
+`lua/deps-explorer/sources.lua` loads the dependency sources one time for each project module. The two searches
+read from it:
 
-1. **Preferred deps**
-   - Configured in `static-import-explorer/init.lua` as `preferred_deps_main` and `preferred_deps_test`.
-   - Used by `quick_import()` and by the picker default search when dependency sources are loaded.
-   - Resolved from `dependencies-search.get_source_dirs_all(scope)`, so preferred deps can include libraries outside the filtered dependency-search set.
+| Function of `sources.lua` | Used for |
+|---------------------------|----------|
+| `ensure_loaded(ctx, on_done, on_fail)` | Load the sources of the module before a search needs them |
+| `get_dirs(ctx, scope)` | The filtered dependencies: the default of the files and grep pickers, and `<C-d>` in the import picker |
+| `get_dirs_all(ctx, scope)` | All dependencies: `<C-a>` in the pickers, and the base for the preferred dependencies |
+| `matches_any(lang, path, entries)` | Compare a source directory with the entries of an option list |
 
-2. **Filtered deps**
-   - Enabled in the static-import picker with `<C-d>`.
-   - Uses `dependencies-search.get_source_dirs(scope)`.
-   - This is the only static-import mode affected by `dependencies-search` `include_dependencies` / `ignored_dependencies`.
+`ctx` has the buffer, the language and the project module of a command.
 
-3. **All deps**
-   - Enabled in the static-import picker with `<C-a>`.
-   - Uses `dependencies-search.get_source_dirs_all(scope)`.
-   - Ignores `include_dependencies` / `ignored_dependencies` and searches every loaded dependency source dir.
+## Which option changes which search
 
-## Impact Of `include_dependencies` / `ignored_dependencies`
+| Option | Files and grep pickers | Quick import | Import picker |
+|--------|------------------------|--------------|---------------|
+| `include`, `ignore` | The default search | No effect | Only with `<C-d>` |
+| `import.preferred_main`, `import.preferred_test` | No effect | Its dependencies | Its default dependencies |
 
-`include_dependencies` and `ignored_dependencies` in `dependencies-search/init.lua` affect static-import search only through filtered dependency mode:
+And the keys:
 
-```text
-dependencies-search include/ignored filters
-        |
-        v
-dependencies-search.get_source_dirs(scope)
-        |
-        v
-static-import picker <C-d> filtered deps mode
-```
+| Key | Files and grep pickers | Import picker |
+|-----|------------------------|---------------|
+| `<C-a>` | All dependencies, or the filtered ones | All dependencies of the scope |
+| `<C-d>` | (no key) | The filtered dependencies |
 
-They do not affect:
+So the `include` and `ignore` lists do not change:
 
-- `quick_import()` default search.
-- Preferred dependency resolution from `preferred_deps_main` / `preferred_deps_test`.
-- Picker default search when it only uses module sources + preferred deps.
-- Picker `<C-a>` all-deps mode.
-- Quick-import fallback picker, which starts with `include_all_deps = true`.
+- quick import,
+- the default search of the import picker,
+- a search with all dependencies (`<C-a>`),
+- the picker that opens after quick import finds nothing. It starts with all dependencies.
 
-## Coordinate Matching
+The preferred dependencies come from all dependencies. So a preferred entry also works for a library that the
+`ignore` list hides from the files and grep pickers.
 
-Both modules use dependency coordinates such as:
+## Entries of the lists
+
+The lists use the coordinates of the language. Java:
 
 - `groupId`
 - `groupId:artifactId`
-- `!groupId` or `!groupId:artifactId` for preferred-dep exclusions
-- `groupId:artifactId#sub/path;other/path` for preferred-dep subpath restrictions
+- only in the preferred lists: `!entry` (not this dependency) and `entry#sub/path;other/path` (only these
+  directories)
 
-`static-import-explorer` converts these entries to slash-form path patterns and calls `dependencies-search.coord_match_path(path)` before matching. That makes the same coordinate entries work for both Maven cache paths and Gradle cache paths.
+The language module compares an entry with a source directory (`dep_matches` in the contract). The Java module
+does this for Maven repository paths and for Gradle cache paths, so one entry works for both.
 
-## Cache And Reset Behavior
+## Cache and reset
 
-`static-import-explorer` caches resolved preferred dependency dirs in `util.lua`:
+- The source lists are kept for each project module.
+- The directories of the preferred dependencies are also kept for each project module and scope, in
+  `lua/deps-explorer/import/util.lua`.
+- `reset()` and `:DepsExplorerReset` clear both, for all modules.
 
-```lua
-preferred_cache = { main = nil, test = nil }
-```
+## Practical rules
 
-The cache is based on `dependencies-search.get_source_dirs_all(scope)`. When dependency sources are reset through `dependencies-search.reset()` or `:DepSearchReset`, `dependencies-search` also calls:
-
-```lua
-require("modules.java.static-import-explorer.util").clear_preferred_cache()
-```
-
-This keeps preferred dependency dirs consistent with the dependency source cache.
-
-## Practical Rules
-
-- Change `static-import-explorer` defaults with `preferred_deps_main` / `preferred_deps_test`.
-- Change `<C-d>` filtered dependency behavior with `dependencies-search` `include_dependencies` / `ignored_dependencies`.
-- Use `<C-a>` in the picker when you want to ignore filters and search every loaded dependency source dir.
-- Run `:DepSearchReset` after changing dependency source filters or preferred dependency lists during a running Neovim session.
+- Change what quick import searches with `import.preferred_main` and `import.preferred_test`.
+- Change the default of the files and grep pickers, and `<C-d>` of the import picker, with `include` and `ignore`.
+- Press `<C-a>` in a picker when the filters hide a result.
+- After a change of the options in a Neovim session, call `setup()` again and run `:DepsExplorerReset`.
+- After a change of the project dependencies, run `:DepsExplorerReset`.

@@ -12,13 +12,32 @@ local util = require("deps-explorer.import.util")
 
 local M = {}
 
+--- Return the source line of a picker item. The text of a Snacks grep item is
+--- `<file>:<line>:<col>:<source line>`, and a word in the file path must not count as a word of the line.
+---@param item table
+---@return string
+local function source_line(item)
+    local text, file = item.text or "", item.file or ""
+    if file ~= "" and text:sub(1, #file + 1) == file .. ":" then
+        text = text:sub(#file + 2):gsub("^%d+:%d+:", "", 1)
+    end
+    return text
+end
+
 --- Resolve a picker item to an import candidate.
 ---@param state DepsExplorerImportState
 ---@param item table
 ---@return DepsExplorerImportCandidate|nil
 local function resolve(state, item)
     local lnum = item.pos and item.pos[1] or nil
-    return state.import.resolve(item.file or "", lnum, item.text or "", state.current_word, state.options, state.cache)
+    return state.import.resolve(
+        item.file or "",
+        lnum,
+        source_line(item),
+        state.current_word,
+        state.options,
+        state.cache
+    )
 end
 
 --- Build the picker confirm callback that inserts the selected import.
@@ -74,31 +93,35 @@ end
 local function build_actions(state)
     local import = state.import
 
-    --- Change the dependency scope of the search, then search again. The scope stays as it was when the
-    --- dependency sources cannot be loaded.
+    --- Change the dependency scope of the search at once, so that a second key during a load sees it, then
+    --- search again when the dependency sources are loaded. The scope goes back when they cannot be loaded.
     ---@param picker table
     ---@param include_deps boolean
     ---@param include_all_deps boolean
-    ---@param message string
+    ---@param message fun(): string text for the user, built after the load from the scope of that moment
     local function set_scope(picker, include_deps, include_all_deps, message)
+        local prev_deps, prev_all = state.include_deps, state.include_all_deps
+        state.include_deps, state.include_all_deps = include_deps, include_all_deps
         sources.ensure_loaded(state.ctx, function()
-            state.include_deps, state.include_all_deps = include_deps, include_all_deps
             picker.opts.dirs = util.get_search_dirs(state)
             picker:find()
-            util.notify(import, message)
+            util.notify(import, message())
         end, function()
+            state.include_deps, state.include_all_deps = prev_deps, prev_all
             util.notify(import, "Dependency sources unavailable", vim.log.levels.WARN)
         end)
     end
 
     return {
         toggle_deps = function(picker)
-            local on = not state.include_deps
-            set_scope(picker, on, false, "Filtered deps: " .. (on and "ON" or "OFF"))
+            set_scope(picker, not state.include_deps, false, function()
+                return "Filtered deps: " .. (state.include_deps and "ON" or "OFF")
+            end)
         end,
         toggle_all_deps = function(picker)
-            local on = not state.include_all_deps
-            set_scope(picker, false, on, "All deps: " .. (on and "ON" or "OFF"))
+            set_scope(picker, false, not state.include_all_deps, function()
+                return "All deps: " .. (state.include_all_deps and "ON" or "OFF")
+            end)
         end,
         set_glob = function(picker)
             vim.ui.input({ prompt = "Class name filter: " }, function(input)
@@ -164,7 +187,7 @@ function M.open(state, glob)
             if item.file == state.source_file then
                 return false
             end
-            if import.is_excluded_line(item.text or "") then
+            if import.is_excluded_line(source_line(item)) then
                 return false
             end
         end,

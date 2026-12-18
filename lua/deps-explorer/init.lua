@@ -2,7 +2,8 @@
 ---
 --- The core is language-agnostic. A language module (`lang/<id>/`) resolves the dependencies of a
 --- project to source directories, opens their files and parses import candidates; `lang.lua` has the
---- contract. Every command works on the language of the current buffer.
+--- contract. Every command works on the language and the project module of the current buffer: each
+--- module of a repository has its own dependencies.
 ---
 --- Public API:
 --- - `M.setup(opts)`: Set the options, by language id.
@@ -13,7 +14,7 @@
 --- - `M.quick_import()`: Resolve and insert an import for the word under cursor.
 --- - `M.find_import()`: Open the interactive import picker for the word under cursor.
 --- - `M.load_sources(opts)`: Load the dependency source dirs, extracting source archives when needed.
---- - `M.reset()`: Forget the loaded sources (also `:DepsExplorerReset`).
+--- - `M.reset()`: Forget the loaded sources of all project modules (also `:DepsExplorerReset`).
 --- - `M.is_loaded(bufnr)`, `M.get_source_dirs(scope, bufnr)`, `M.get_source_dirs_all(scope, bufnr)`,
 ---   `M.get_exclude(bufnr)`: State for other tools.
 
@@ -112,8 +113,8 @@ end, { desc = "Clear dependency sources cache and reload on next use" })
 ---@param bufnr? integer
 ---@return boolean loaded true when `M.load_sources()` has completed successfully
 function M.is_loaded(bufnr)
-    local language = lang.resolve(bufnr)
-    return language ~= nil and sources.is_loaded(language)
+    local ctx = lang.find_context(bufnr)
+    return ctx ~= nil and sources.is_loaded(ctx)
 end
 
 --- Return the filtered dependency source dirs of a scope.
@@ -121,8 +122,8 @@ end
 ---@param bufnr? integer
 ---@return string[] dirs filtered source directories
 function M.get_source_dirs(scope, bufnr)
-    local language = lang.resolve(bufnr)
-    return language and sources.get_dirs(language, scope) or {}
+    local ctx = lang.find_context(bufnr)
+    return ctx and sources.get_dirs(ctx, scope) or {}
 end
 
 --- Return all dependency source dirs of a scope before include/ignore filtering.
@@ -130,8 +131,8 @@ end
 ---@param bufnr? integer
 ---@return string[] dirs unfiltered source directories
 function M.get_source_dirs_all(scope, bufnr)
-    local language = lang.resolve(bufnr)
-    return language and sources.get_dirs_all(language, scope) or {}
+    local ctx = lang.find_context(bufnr)
+    return ctx and sources.get_dirs_all(ctx, scope) or {}
 end
 
 --- Return the Snacks picker exclude globs of the language.
