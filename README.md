@@ -1,24 +1,44 @@
 # deps-explorer.nvim
 
-Search and browse the source code of your project dependencies, and add imports from it.
+Fast search in the source code of your project dependencies: find a file by its name, and grep the text.
+
+IntelliJ IDEA can search in the libraries of a project ("Go to File" and "Find in Files" with libraries). The LSP
+has no good alternative for this. The plugin brings the two searches to Neovim.
+
+The focus is speed. The plugin extracts the sources of the dependencies one time. After that, each search is an
+[fd](https://github.com/sharkdp/fd) or [ripgrep](https://github.com/BurntSushi/ripgrep) run on files on the
+disk, without the language server, and the results show in a picker while you type.
 
 ## Features
 
-- **Find files and grep** in the sources of the dependencies, together with the sources of your project.
-- **Tree explorer** for the sources of one dependency.
-- **Import search**: one key finds a member by the word under the cursor and adds its import line. A picker
-  opens when the fast search finds nothing.
+- **Find files** by name in the sources of the dependencies and of your project (fd).
+- **Grep** the text of the same sources (ripgrep).
+- **A small search by default**: the search uses only the dependencies that you select in the options. `<C-a>`
+  changes to all dependencies, and `<C-s>` to one dependency.
 - **A source list for each project module**: each Maven or Gradle module of a repository has its own
   dependencies.
 - **Language modules**. Java is built in: it reads the Maven and Gradle dependencies from the classpath of
-  [jdtls](https://github.com/eclipse-jdtls/eclipse.jdt.ls), opens the classes through jdtls, and adds
-  `import static` lines.
+  [jdtls](https://github.com/eclipse-jdtls/eclipse.jdt.ls) and opens the classes through jdtls.
+- **Extras**: a tree explorer for the sources of one dependency, and an import search. The import search finds
+  a member by the word under the cursor and adds its import line (Java: `import static`).
+
+## Why not LSP Workspace Symbols?
+
+Workspace Symbols find a declaration by its name, through the index of the language server. This is good when
+you know the name of a class. The plugin does a different job:
+
+- **Text, not only names**: it finds a string, an annotation value, a comment, a call of a method.
+- **All files, not only code**: it also finds the XML, properties, YAML and SQL files of a dependency.
+- **Your scope**: a set of dependencies that you select, all dependencies, or one dependency.
+- **No language server in the search**: the language server gives the list of the dependencies one time. The
+  searches run with fd and ripgrep.
 
 ## Requirements
 
 - Neovim 0.13 (the version I use and test with).
 - [snacks.nvim](https://github.com/folke/snacks.nvim) and [reef.nvim](https://github.com/sergii-dudar/reef.nvim).
-- [ripgrep](https://github.com/BurntSushi/ripgrep), and `unzip` to extract the source archives.
+- [ripgrep](https://github.com/BurntSushi/ripgrep) and [fd](https://github.com/sharkdp/fd) for the searches, and
+  `unzip` to extract the source archives. Without fd, the file search uses ripgrep.
 - Java: jdtls, attached to the project, the Java Tree-sitter parser, and the `*-sources.jar` files of the
   dependencies (`mvn dependency:resolve -Dclassifier=sources`).
 
