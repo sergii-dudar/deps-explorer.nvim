@@ -2,6 +2,8 @@
 
 Fast search in the source code of your project dependencies: find a file by its name, and grep the text.
 
+![Find a library file by its name, then grep the text of an error message in all libraries](demo/demo.gif)
+
 IntelliJ IDEA can search in the libraries of a project ("Go to File" and "Find in Files" with libraries). The LSP
 has no good alternative for this. The plugin brings the two searches to Neovim.
 
@@ -32,6 +34,22 @@ you know the name of a class. The plugin does a different job:
 - **Your scope**: a set of dependencies that you select, all dependencies, or one dependency.
 - **No language server in the search**: the language server gives the list of the dependencies one time. The
   searches run with fd and ripgrep.
+
+## Import a static member by its name
+
+![A static method, an enum constant and a constant get their import static lines](demo/import.gif)
+
+Write the name of a static method, a constant or an enum constant, and press one key. The plugin adds the
+`import static` line.
+
+jdtls does not have this function: it cannot find a static member by its name when you do not know the class
+that has it.
+
+It works in a simple way. ripgrep searches the declaration of the word in the sources of your project and of
+your preferred dependencies. With one candidate, the plugin adds the import. With more candidates, you select
+one in a menu. The search itself does not use the language server.
+
+All details are in [docs/STATIC_IMPORT.md](docs/STATIC_IMPORT.md).
 
 ## Requirements
 
@@ -105,6 +123,13 @@ The sources load at the first command in a project module. All options are in
 
 Run `busted` in the repo root. The specs use the shared test helper of reef.nvim. If reef.nvim is not in
 `~/tools/nvim.projects/reef.nvim` or in the lazy.nvim folder, set `REEF_PATH` to its folder.
+
+## Demo
+
+`demo/render.sh` renders the GIFs again with [VHS](https://github.com/charmbracelet/vhs). The tapes
+`demo/demo.tape` and `demo/import.tape` drive a real Neovim with jdtls, with the keys of my config. The demo
+project uses commons-lang3, commons-collections4, guava and AssertJ: they and their sources must be in the
+local Maven repository.
 
 ## Limitations
 
